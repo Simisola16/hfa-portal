@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
-import { Plus, Search, Package, Edit, Trash2, X, PlusCircle, ExternalLink, ArrowRight, MapPin, Filter, ChevronDown, Beaker, Building2, FileEdit } from 'lucide-react';
+import { Plus, Search, Package, Edit, Trash2, X, PlusCircle, ExternalLink, ArrowRight, MapPin, Filter, ChevronDown, Beaker, Building2, FileEdit, Lock, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const PRODUCT_TYPES = ['Add product', 'Remove product', 'Change name/code', 'Change ingredient'];
@@ -25,6 +25,11 @@ export default function ProductsPage({ openNew: openNewProp }) {
   const [editing, setEditing] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [showOtherRequest, setShowOtherRequest] = useState(false);
+  const [elig, setElig] = useState({ loaded: false, sites: [], eligibleSiteIds: [], hasAnyEligible: false });
+  const isSiteEligible = (siteId) => !elig.loaded || elig.eligibleSiteIds.includes(String(siteId));
+  const addOnBlocked = elig.loaded && !elig.hasAnyEligible;
+  const hasLockedSites = elig.loaded && elig.sites.some(s => !s.eligible);
+  const BLOCKED_TITLE = 'Add-on is only available after your certification application is completed. Use "Initial Product" for products in your current application.';
   const otherRequestRef = useRef(null);
 
   useEffect(() => {
@@ -69,6 +74,16 @@ export default function ProductsPage({ openNew: openNewProp }) {
         const list = Array.isArray(d) ? d : (Array.isArray(d?.data) ? d.data : []);
         const active = list.filter(c => c.status === 'active' && new Date(c.expiry_date) >= new Date());
         setCerts(active);
+      }).catch(() => { }),
+      api.get('/api/add-on-applications/eligibility').then(d => {
+        if (d?.data) {
+          setElig({
+            loaded: true,
+            sites: d.data.sites || [],
+            eligibleSiteIds: d.data.eligibleSiteIds || [],
+            hasAnyEligible: Boolean(d.data.hasAnyEligible)
+          });
+        }
       }).catch(() => { })
     ]).finally(() => setLoading(false));
   };
@@ -76,8 +91,16 @@ export default function ProductsPage({ openNew: openNewProp }) {
   useEffect(() => { fetch(); }, []);
 
   useEffect(() => {
-    if (openNewProp) openNew();
-  }, [openNewProp]);
+    if (openNewProp && !loading) {
+      if (addOnBlocked) {
+        toast.error(BLOCKED_TITLE);
+        navigate('/products', { replace: true });
+      } else {
+        openNew();
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openNewProp, loading]);
 
   const setF = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
   const setB = (k) => (e) => setBulkForm(b => ({ ...b, [k]: e.target.value }));
@@ -92,9 +115,14 @@ export default function ProductsPage({ openNew: openNewProp }) {
   };
 
   const openNew = () => {
+    if (addOnBlocked) {
+      toast.error(BLOCKED_TITLE);
+      return;
+    }
     setEditing(null);
     const defaultCertId = certs.length === 1 ? (certs[0]._id || certs[0].id) : '';
-    const defaultSiteId = sites.length === 1 ? (sites[0]._id || sites[0].id) : '';
+    const onlySiteId = sites.length === 1 ? (sites[0]._id || sites[0].id) : '';
+    const defaultSiteId = onlySiteId && isSiteEligible(onlySiteId) ? onlySiteId : '';
     setBulkForm({
       site_id: defaultSiteId,
       certificate_id: defaultCertId,
@@ -215,8 +243,10 @@ export default function ProductsPage({ openNew: openNewProp }) {
           {/* 1st Button: Add Product */}
           <button
             className="btn btn-primary"
+            disabled={addOnBlocked}
+            title={addOnBlocked ? BLOCKED_TITLE : ''}
             onClick={() => navigate('/addon-applications?new=true&type=add_product')}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#059669', borderColor: '#059669', fontWeight: 700 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#059669', borderColor: '#059669', fontWeight: 700, opacity: addOnBlocked ? 0.5 : 1, cursor: addOnBlocked ? 'not-allowed' : 'pointer' }}
           >
             <Plus size={15} /> Add Product
           </button>
@@ -224,8 +254,10 @@ export default function ProductsPage({ openNew: openNewProp }) {
           {/* 2nd Button: Delete / Remove Product */}
           <button
             className="btn btn-outline"
+            disabled={addOnBlocked}
+            title={addOnBlocked ? BLOCKED_TITLE : ''}
             onClick={() => navigate('/addon-applications?new=true&type=remove_product')}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#dc2626', borderColor: '#fca5a5', background: '#fff', fontWeight: 600 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#dc2626', borderColor: '#fca5a5', background: '#fff', fontWeight: 600, opacity: addOnBlocked ? 0.5 : 1, cursor: addOnBlocked ? 'not-allowed' : 'pointer' }}
           >
             <Trash2 size={15} /> Remove Product
           </button>
@@ -235,6 +267,8 @@ export default function ProductsPage({ openNew: openNewProp }) {
             <button
               type="button"
               className="btn btn-outline"
+              disabled={addOnBlocked}
+              title={addOnBlocked ? BLOCKED_TITLE : ''}
               onClick={() => setShowOtherRequest(prev => !prev)}
               style={{
                 display: 'flex',
@@ -243,7 +277,9 @@ export default function ProductsPage({ openNew: openNewProp }) {
                 color: '#0284c7',
                 borderColor: showOtherRequest ? '#0284c7' : '#bae6fd',
                 background: showOtherRequest ? '#f0f9ff' : '#fff',
-                fontWeight: 600
+                fontWeight: 600,
+                opacity: addOnBlocked ? 0.5 : 1,
+                cursor: addOnBlocked ? 'not-allowed' : 'pointer'
               }}
             >
               <FileEdit size={15} /> Other Request <ChevronDown size={14} style={{ transition: 'transform 0.2s', transform: showOtherRequest ? 'rotate(180deg)' : 'none' }} />
@@ -333,6 +369,25 @@ export default function ProductsPage({ openNew: openNewProp }) {
           </div>
         </div>
       </div>
+
+      {(addOnBlocked || hasLockedSites) && (
+        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 12, padding: '14px 18px', marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+            <div style={{ width: 32, height: 32, borderRadius: 8, background: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Lock size={16} color="white" />
+            </div>
+            <div style={{ fontSize: 13, color: '#92400e', lineHeight: 1.5 }}>
+              <strong>{addOnBlocked ? 'Add-on Requests Are Locked: ' : 'Some Sites Are Awaiting Certification: '}</strong>
+              {addOnBlocked
+                ? 'You must complete your certification application before submitting Add-on requests. Register products for an ongoing application under Initial Product.'
+                : `${elig.sites.filter(s => !s.eligible).map(s => s.name).join(', ')} — not yet certified. Use Initial Product for products in that application.`}
+            </div>
+          </div>
+          <button type="button" className="btn btn-outline btn-sm" style={{ fontWeight: 700, flexShrink: 0 }} onClick={() => navigate('/initial-products')}>
+            Go to Initial Product <ArrowUpRight size={13} />
+          </button>
+        </div>
+      )}
 
       <div className="card">
         <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -458,11 +513,15 @@ export default function ProductsPage({ openNew: openNewProp }) {
                           style={{ fontWeight: 700, fontSize: 14, color: '#0f172a' }}
                         >
                           <option value="">-- Choose Manufacturing Site --</option>
-                          {sites.map(s => (
-                            <option key={s._id || s.id} value={s._id || s.id}>
-                              {s.name || s.est_name || s.trading_name} {s.address_1 ? `— ${s.address_1}` : ''}
-                            </option>
-                          ))}
+                          {sites.map(s => {
+                            const sid = s._id || s.id;
+                            const locked = !isSiteEligible(sid);
+                            return (
+                              <option key={sid} value={sid} disabled={locked}>
+                                {s.name || s.est_name || s.trading_name} {s.address_1 ? `— ${s.address_1}` : ''}{locked ? ' (awaiting certification)' : ''}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                     ) : (
