@@ -152,15 +152,32 @@ export default function AddOnApplicationPage() {
     products: [emptyProduct('Add product')]
   });
 
+  // Add-on eligibility: only sites that completed their certification application may submit Add-on requests
+  const [elig, setElig] = useState({ loaded: false, sites: [], eligibleSiteIds: [], hasAnyEligible: false });
+  const isSiteEligible = (siteId) => !elig.loaded || elig.eligibleSiteIds.includes(String(siteId));
+  const addOnBlocked = elig.loaded && !elig.hasAnyEligible;
+  const hasLockedSites = elig.loaded && elig.sites.some(s => !s.eligible);
+  const BLOCKED_TITLE = 'Add-on is only available after your certification application is completed. Use "Initial Product" for products in your current application.';
+
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [certsRes, sitesRes, appsRes, prodsRes] = await Promise.all([
+      const [certsRes, sitesRes, appsRes, prodsRes, eligRes] = await Promise.all([
         api.get('/api/certificates').catch(() => ({ data: [] })),
         api.get('/api/sites').catch(() => ({ data: [] })),
         api.get('/api/add-on-applications').catch(() => ({ data: [] })),
-        api.get('/api/products').catch(() => ({ data: [] }))
+        api.get('/api/products').catch(() => ({ data: [] })),
+        api.get('/api/add-on-applications/eligibility').catch(() => null)
       ]);
+
+      if (eligRes?.data) {
+        setElig({
+          loaded: true,
+          sites: eligRes.data.sites || [],
+          eligibleSiteIds: eligRes.data.eligibleSiteIds || [],
+          hasAnyEligible: Boolean(eligRes.data.hasAnyEligible)
+        });
+      }
 
       const loadedCerts = Array.isArray(certsRes) ? certsRes : (Array.isArray(certsRes?.data) ? certsRes.data : []);
       const loadedSites = Array.isArray(sitesRes) ? sitesRes : (Array.isArray(sitesRes?.data) ? sitesRes.data : []);
@@ -180,8 +197,11 @@ export default function AddOnApplicationPage() {
       setMyApps(loadedApps);
       setClientProducts(loadedProds);
 
-      // Auto-preselect primary site if only 1 site exists
-      if (loadedSites.length === 1) {
+      // Auto-preselect primary site if only 1 site exists (and it is eligible for Add-on)
+      const localEligIds = eligRes?.data?.eligibleSiteIds;
+      const singleSiteEligible = loadedSites.length === 1 &&
+        (!localEligIds || localEligIds.includes(String(loadedSites[0].id || loadedSites[0]._id)));
+      if (loadedSites.length === 1 && singleSiteEligible) {
         const singleSite = loadedSites[0];
         const linkedCert = active.find(c => String(c.site_id?._id || c.site_id?.id || c.site_id) === String(singleSite.id || singleSite._id));
         setForm(f => ({
@@ -217,6 +237,10 @@ export default function AddOnApplicationPage() {
   }, [form.site_id]);
 
   const openFormWithType = (type = 'add_product') => {
+    if (addOnBlocked) {
+      toast.error('Add-on is only available once your certification application is completed. Please use "Initial Product" for your current application.');
+      return;
+    }
     const resolved = ['remove_product', 'change_ingredients', 'change_supplier', 'add_product'].includes(type) ? type : 'add_product';
     setAddonType(resolved);
     const rowType = getRowTypeForAddonType(resolved);
@@ -228,7 +252,7 @@ export default function AddOnApplicationPage() {
       contact_email: f.contact_email || profile?.email || user?.email || '',
       products: [emptyProduct(rowType)]
     }));
-    if (sites.length === 1) {
+    if (sites.length === 1 && isSiteEligible(sites[0].id || sites[0]._id)) {
       handleSiteChange(sites[0].id || sites[0]._id);
     }
     setShowForm(true);
@@ -348,6 +372,10 @@ export default function AddOnApplicationPage() {
   };
 
   const handleSiteChange = (selectedSiteId) => {
+    if (selectedSiteId && !isSiteEligible(selectedSiteId)) {
+      toast.error('This site has not completed its certification application yet, so Add-on requests are not available for it.');
+      return;
+    }
     // Find if an active certificate exists for this site
     const matchingCert = certs.find(c => {
       const sId = c.site_id?._id || c.site_id?.id || c.site_id;
@@ -460,7 +488,9 @@ export default function AddOnApplicationPage() {
           <button
             className="btn btn-primary"
             onClick={() => openFormWithType('add_product')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', fontWeight: 700, background: '#059669', borderColor: '#059669' }}
+            disabled={addOnBlocked}
+            title={addOnBlocked ? BLOCKED_TITLE : ''}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', fontWeight: 700, background: '#059669', borderColor: '#059669', opacity: addOnBlocked ? 0.5 : 1, cursor: addOnBlocked ? 'not-allowed' : 'pointer' }}
           >
             <PlusCircle size={16} /> + Add Product
           </button>
@@ -469,7 +499,9 @@ export default function AddOnApplicationPage() {
           <button
             className="btn btn-outline"
             onClick={() => openFormWithType('remove_product')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 16px', fontWeight: 700, color: '#dc2626', borderColor: '#fca5a5', background: '#fff' }}
+            disabled={addOnBlocked}
+            title={addOnBlocked ? BLOCKED_TITLE : ''}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 16px', fontWeight: 700, color: '#dc2626', borderColor: '#fca5a5', background: '#fff', opacity: addOnBlocked ? 0.5 : 1, cursor: addOnBlocked ? 'not-allowed' : 'pointer' }}
           >
             <Trash2 size={15} /> Remove Product
           </button>
@@ -479,6 +511,8 @@ export default function AddOnApplicationPage() {
             <button
               type="button"
               className="btn btn-outline"
+              disabled={addOnBlocked}
+              title={addOnBlocked ? BLOCKED_TITLE : ''}
               onClick={() => setShowOtherRequest(prev => !prev)}
               style={{
                 display: 'inline-flex',
@@ -488,7 +522,9 @@ export default function AddOnApplicationPage() {
                 fontWeight: 700,
                 color: '#0284c7',
                 borderColor: showOtherRequest ? '#0284c7' : '#bae6fd',
-                background: showOtherRequest ? '#f0f9ff' : '#fff'
+                background: showOtherRequest ? '#f0f9ff' : '#fff',
+                opacity: addOnBlocked ? 0.5 : 1,
+                cursor: addOnBlocked ? 'not-allowed' : 'pointer'
               }}
             >
               <FileEdit size={15} /> Other Request <ChevronDown size={14} style={{ transition: 'transform 0.2s', transform: showOtherRequest ? 'rotate(180deg)' : 'none' }} />
@@ -578,6 +614,28 @@ export default function AddOnApplicationPage() {
           </div>
         </div>
       </div>
+
+      {/* Add-on lock banner: shown when the company/site has not completed its certification application */}
+      {(addOnBlocked || hasLockedSites) && (
+        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 14, padding: '16px 20px', marginBottom: 24, display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+          <div style={{ width: 36, height: 36, borderRadius: 10, background: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1 }}>
+            <Lock size={18} color="white" />
+          </div>
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: '#92400e', marginBottom: 4 }}>
+              {addOnBlocked ? 'Add-on Requests Are Locked' : 'Some Sites Are Awaiting Certification'}
+            </div>
+            <div style={{ fontSize: 13, color: '#a16207', lineHeight: 1.6 }}>
+              {addOnBlocked
+                ? <>Add-on requests become available only after your certification application is completed and your certificate is issued. While your application is in progress, register your products under <strong>Initial Product</strong>.</>
+                : <>Add-on requests are only available for sites that have completed their certification application: <strong>{elig.sites.filter(s => !s.eligible).map(s => s.name).join(', ')}</strong> {elig.sites.filter(s => !s.eligible).length > 1 ? 'are' : 'is'} not yet certified. Use <strong>Initial Product</strong> for products in {elig.sites.filter(s => !s.eligible).length > 1 ? 'those applications' : 'that application'}.</>}
+            </div>
+            <button className="btn btn-outline btn-sm" style={{ marginTop: 10, fontWeight: 700 }} onClick={() => navigate('/initial-products')}>
+              Go to Initial Product <ArrowUpRight size={13} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Info banner when no active cert but has submitted add-on apps (from new application) */}
       {hasNoCert && myApps.length > 0 && (
@@ -860,11 +918,15 @@ export default function AddOnApplicationPage() {
                         required
                       >
                         <option value="">-- Choose Manufacturing Site --</option>
-                        {sites.map(s => (
-                          <option key={s.id || s._id} value={s.id || s._id}>
-                            {s.name} {s.city ? `(${s.city})` : (s.address_1 ? `(${s.address_1})` : '')}
-                          </option>
-                        ))}
+                        {sites.map(s => {
+                          const sid = s.id || s._id;
+                          const locked = !isSiteEligible(sid);
+                          return (
+                            <option key={sid} value={sid} disabled={locked}>
+                              {s.name} {s.city ? `(${s.city})` : (s.address_1 ? `(${s.address_1})` : '')}{locked ? ' — awaiting certification (not available)' : ''}
+                            </option>
+                          );
+                        })}
                       </select>
                     ) : certs.length > 0 ? (
                       <select

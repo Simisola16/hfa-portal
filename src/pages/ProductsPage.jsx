@@ -25,6 +25,8 @@ export default function ProductsPage({ openNew: openNewProp }) {
   const [editing, setEditing] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [showOtherRequest, setShowOtherRequest] = useState(false);
+  const [addOnBlocked, setAddOnBlocked] = useState(false);
+  const BLOCKED_TITLE = 'Add-on is only available after your certification application is completed. Use "Initial Product" for products in your current application.';
   const otherRequestRef = useRef(null);
 
   useEffect(() => {
@@ -69,6 +71,9 @@ export default function ProductsPage({ openNew: openNewProp }) {
         const list = Array.isArray(d) ? d : (Array.isArray(d?.data) ? d.data : []);
         const active = list.filter(c => c.status === 'active' && new Date(c.expiry_date) >= new Date());
         setCerts(active);
+      }).catch(() => { }),
+      api.get('/api/add-on-applications/eligibility').then(d => {
+        if (d?.data) setAddOnBlocked(!d.data.hasAnyEligible);
       }).catch(() => { })
     ]).finally(() => setLoading(false));
   };
@@ -215,8 +220,10 @@ export default function ProductsPage({ openNew: openNewProp }) {
           {/* 1st Button: Add Product */}
           <button
             className="btn btn-primary"
+            disabled={addOnBlocked}
+            title={addOnBlocked ? BLOCKED_TITLE : ''}
             onClick={() => navigate('/addon-applications?new=true&type=add_product')}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#059669', borderColor: '#059669', fontWeight: 700 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#059669', borderColor: '#059669', fontWeight: 700, opacity: addOnBlocked ? 0.5 : 1, cursor: addOnBlocked ? 'not-allowed' : 'pointer' }}
           >
             <Plus size={15} /> Add Product
           </button>
@@ -224,8 +231,10 @@ export default function ProductsPage({ openNew: openNewProp }) {
           {/* 2nd Button: Delete / Remove Product */}
           <button
             className="btn btn-outline"
+            disabled={addOnBlocked}
+            title={addOnBlocked ? BLOCKED_TITLE : ''}
             onClick={() => navigate('/addon-applications?new=true&type=remove_product')}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#dc2626', borderColor: '#fca5a5', background: '#fff', fontWeight: 600 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#dc2626', borderColor: '#fca5a5', background: '#fff', fontWeight: 600, opacity: addOnBlocked ? 0.5 : 1, cursor: addOnBlocked ? 'not-allowed' : 'pointer' }}
           >
             <Trash2 size={15} /> Remove Product
           </button>
@@ -235,6 +244,8 @@ export default function ProductsPage({ openNew: openNewProp }) {
             <button
               type="button"
               className="btn btn-outline"
+              disabled={addOnBlocked}
+              title={addOnBlocked ? BLOCKED_TITLE : ''}
               onClick={() => setShowOtherRequest(prev => !prev)}
               style={{
                 display: 'flex',
@@ -243,7 +254,9 @@ export default function ProductsPage({ openNew: openNewProp }) {
                 color: '#0284c7',
                 borderColor: showOtherRequest ? '#0284c7' : '#bae6fd',
                 background: showOtherRequest ? '#f0f9ff' : '#fff',
-                fontWeight: 600
+                fontWeight: 600,
+                opacity: addOnBlocked ? 0.5 : 1,
+                cursor: addOnBlocked ? 'not-allowed' : 'pointer'
               }}
             >
               <FileEdit size={15} /> Other Request <ChevronDown size={14} style={{ transition: 'transform 0.2s', transform: showOtherRequest ? 'rotate(180deg)' : 'none' }} />
