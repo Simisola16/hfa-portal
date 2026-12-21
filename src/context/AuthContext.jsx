@@ -88,6 +88,9 @@ export function AuthProvider({ children }) {
       client_city: clientCity,
       client_country: clientCountry,
       client_location: clientLocation,
+      client_platform: 'web',
+      client_mode: 'web',
+      client_app_name: 'Client Portal',
     });
     const userRole = data.user?.role || 'client';
     if (userRole !== 'client' && !data.user?.is_impersonation) {
